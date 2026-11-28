@@ -1,0 +1,15 @@
+# Copy to agents-via-omp.conf (same directory) to send subagent work to headless
+# omp. Untracked on purpose, so deploying the repo over ~/.claude/hooks/ leaves
+# your settings alone. The file is read on every Agent call, so a change takes
+# effect at once, in every running session. Every key is optional; an
+# environment variable of the same name wins over the file.
+
+# omp — deny subagent dispatch and tell Claude to run the brief through omp
+# off — subagents run as usual (default)
+DELEGATE_AGENTS=off
+
+# Agent types that still run as subagents while the switch is on. Space-separated.
+DELEGATE_AGENTS_ALLOW="web-fetch claude-code-guide statusline-setup"
+
+# The runner named in the denial. Empty means the delegate skill's omp-run.py.
+#DELEGATE_AGENTS_RUNNER=

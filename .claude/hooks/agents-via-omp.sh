@@ -1,12 +1,32 @@
 #!/usr/bin/env python3
-# PreToolUse hook (Agent): in a session started with DELEGATE_AGENTS=omp, denies
-# subagent dispatch and points Claude at the headless omp runner instead.
+# PreToolUse hook (Agent): while DELEGATE_AGENTS=omp is set in agents-via-omp.conf,
+# denies subagent dispatch and points Claude at the headless omp runner instead.
 import json, os, sys
+from pathlib import Path
 
 DEFAULT_ALLOW = "web-fetch claude-code-guide statusline-setup"
 DEFAULT_RUNNER = "~/.claude/skills/delegate/scripts/omp-run.py"
 
-if os.environ.get("DELEGATE_AGENTS", "").strip().lower() != "omp":
+
+def settings():
+    """Keys from agents-via-omp.conf beside this script; the environment wins."""
+    conf = {}
+    try:
+        text = (Path(__file__).resolve().parent / "agents-via-omp.conf").read_text()
+    except OSError:
+        text = ""
+    for line in text.splitlines():
+        key, eq, value = line.partition("=")
+        if eq and not key.lstrip().startswith("#"):
+            conf[key.strip()] = value.strip().strip("\"'")
+    for key in ("DELEGATE_AGENTS", "DELEGATE_AGENTS_ALLOW", "DELEGATE_AGENTS_RUNNER"):
+        if key in os.environ:
+            conf[key] = os.environ[key]
+    return conf
+
+
+conf = settings()
+if conf.get("DELEGATE_AGENTS", "").strip().lower() != "omp":
     sys.exit(0)
 
 try:
@@ -18,13 +38,13 @@ if (payload.get("tool_name") or "") not in ("Agent", "Task"):
     sys.exit(0)
 
 kind = (payload.get("tool_input") or {}).get("subagent_type") or "general-purpose"
-allow = os.environ.get("DELEGATE_AGENTS_ALLOW", DEFAULT_ALLOW).split()
+allow = conf.get("DELEGATE_AGENTS_ALLOW", DEFAULT_ALLOW).split()
 if kind in allow:
     sys.exit(0)
 
-runner = os.environ.get("DELEGATE_AGENTS_RUNNER", DEFAULT_RUNNER)
+runner = conf.get("DELEGATE_AGENTS_RUNNER", DEFAULT_RUNNER)
 cwd = payload.get("cwd") or "<repo>"
-print(f"""BLOCKED: subagents are off in this session (DELEGATE_AGENTS=omp). Send the same brief to headless omp instead.
+print(f"""BLOCKED: subagents are switched off (DELEGATE_AGENTS=omp). Send the same brief to headless omp instead.
 
   python3 {runner} --cwd {cwd} --max-cost 1 --max-time 20m "<brief>"
 

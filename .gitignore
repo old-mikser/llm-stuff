@@ -1,2 +1,3 @@
 .claude/hooks/*.log
 .claude/hooks/notify-done.conf
+.claude/hooks/agents-via-omp.conf

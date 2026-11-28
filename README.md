@@ -5,7 +5,7 @@ a mod. Each has its own README with install steps.
 
 | Kind | Where | What |
 |------|-------|------|
-| Hooks | [`.claude/hooks/`](.claude/hooks/README.md) | Seven shell hooks: completion and attention chimes, comment-policy enforcement and its commit-time layer, a `--no-verify` guard, and a per-session switch that sends subagent work to headless omp. |
+| Hooks | [`.claude/hooks/`](.claude/hooks/README.md) | Seven shell hooks: completion and attention chimes, comment-policy enforcement and its commit-time layer, a `--no-verify` guard, and a config switch that sends subagent work to headless omp. |
 | Skill | [`skills/orchestrate/`](skills/orchestrate/README.md) | `/orchestrate <plan paths>`: runs a plan's tasks through subagents, verifies once, reviews, closes the plan. |
 | Skill | [`skills/grill/`](skills/grill/README.md) | Interviews you in numbered rounds about a plan; Matt Pocock's `grilling`, slightly updated. |
 | Skill | [`skills/grill-docs/`](skills/grill-docs/README.md) | "Grill with docs" or `/grill-docs`: `grill` plus `domain-modeling`, Matt Pocock's `grill-with-docs`, slightly updated. |

@@ -13,7 +13,7 @@ Commands below run from the repository root.
 | [`no-comment-metadata-precommit.sh`](no-comment-metadata-precommit.sh) | git `pre-commit` | Re-runs the same comment checks over what is actually staged, so a change that reached the file by script instead of by tool is still caught. |
 | [`deny-no-verify.sh`](deny-no-verify.sh) | `PreToolUse` (Bash) | Denies `git commit --no-verify`, `git push --no-verify` and `core.hooksPath` overrides, so the pre-commit layer cannot be waved through. |
 | [`git-hooks-dispatch.sh`](git-hooks-dispatch.sh) | every git hook name | Global entry point for `core.hooksPath`: runs the pre-commit check in every repo, then chains to that repo's own hook of the same name. |
-| [`agents-via-omp.sh`](agents-via-omp.sh) | `PreToolUse` (Agent) | In a session started with `DELEGATE_AGENTS=omp`, denies subagent dispatch and tells Claude to run the brief through headless omp instead. |
+| [`agents-via-omp.sh`](agents-via-omp.sh) | `PreToolUse` (Agent) | While `DELEGATE_AGENTS=omp` is set in `agents-via-omp.conf`, denies subagent dispatch and tells Claude to run the brief through headless omp instead. |
 
 ## Install
 
@@ -447,14 +447,15 @@ This binds the agent, not you. Your own shell has no hook in front of it.
 
 ## `agents-via-omp.sh` — subagent work goes to omp
 
-A `PreToolUse` hook on `Agent`. It does nothing unless the session was started
-with the switch set:
+A `PreToolUse` hook on `Agent`. It does nothing until you switch it on in
+`agents-via-omp.conf`, next to the hook (copy
+[`agents-via-omp.conf.example`](agents-via-omp.conf.example)):
 
 ```bash
-DELEGATE_AGENTS=omp claude
+DELEGATE_AGENTS=omp    # off, or no file at all: subagents run as usual
 ```
 
-In that session every subagent dispatch is denied, and the denial tells Claude
+While it is on, every subagent dispatch is denied, and the denial tells Claude
 what to do instead: run the same brief through
 [`omp-run.py`](../../skills/delegate/scripts/omp-run.py), the headless omp
 runner from the [`delegate`](../../skills/delegate/README.md) skill, in the
@@ -462,8 +463,13 @@ background, and check the report against the files itself. The message carries
 the full command with the session's working directory filled in, so Claude does
 not have to load the skill to obey it.
 
-The switch is an environment variable so that it belongs to one session. Other
-sessions, started without it, dispatch subagents as usual.
+The file is read on every `Agent` call. Flipping it takes effect on the next
+dispatch in every running session; nothing needs a restart.
+
+An environment variable of the same name wins over the file, which is how one
+session opts out of, or into, what the file says: `DELEGATE_AGENTS=off claude`.
+To set it for one project, put it under `env` in that project's
+`.claude/settings.local.json`.
 
 ### What still runs as a subagent
 
@@ -472,9 +478,9 @@ rather than doing delegated work: `web-fetch`, `claude-code-guide` and
 `statusline-setup`. Everything else is denied, including `fork` and a call that
 names no type.
 
-| Variable | Default | Meaning |
+| Key | Default | Meaning |
 | --- | --- | --- |
-| `DELEGATE_AGENTS` | unset | `omp` turns the hook on; anything else leaves subagents alone |
+| `DELEGATE_AGENTS` | `off` | `omp` turns the hook on; anything else leaves subagents alone |
 | `DELEGATE_AGENTS_ALLOW` | `web-fetch claude-code-guide statusline-setup` | space-separated agent types that still run; set it empty to deny all |
 | `DELEGATE_AGENTS_RUNNER` | `~/.claude/skills/delegate/scripts/omp-run.py` | the runner named in the denial |
 

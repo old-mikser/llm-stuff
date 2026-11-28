@@ -3,7 +3,15 @@
 #   tests/agents-via-omp.test.sh
 set -uo pipefail
 
-HOOK="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.claude/hooks" && pwd)/agents-via-omp.sh"
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.claude/hooks" && pwd)/agents-via-omp.sh"
+
+# The hook reads agents-via-omp.conf from its own directory, so run a copy from a
+# directory this test owns.
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+cp "$SRC" "$TMP/agents-via-omp.sh"
+HOOK="$TMP/agents-via-omp.sh"
+CONF="$TMP/agents-via-omp.conf"
 
 pass=0
 fail=0
@@ -65,6 +73,32 @@ check "runner path is overridable" yes "$got"
 
 got=$(printf 'not json' | DELEGATE_AGENTS=omp python3 "$HOOK" >/dev/null 2>&1; echo $?)
 check "garbage payload fails open" 0 "$got"
+
+from_conf() { # conf-text tool_name [subagent_type] -> allow | block, no env set
+    local rc
+    printf '%s\n' "$1" >"$CONF"
+    shift
+    payload "$@" | env -u DELEGATE_AGENTS -u DELEGATE_AGENTS_ALLOW -u DELEGATE_AGENTS_RUNNER \
+        python3 "$HOOK" >/dev/null 2>&1
+    rc=${PIPESTATUS[1]}
+    rm -f "$CONF"
+    [ "$rc" -eq 2 ] && echo block || echo allow
+}
+
+check "conf: omp turns it on"            block "$(from_conf 'DELEGATE_AGENTS=omp' Agent Explore)"
+check "conf: off leaves subagents"       allow "$(from_conf 'DELEGATE_AGENTS=off' Agent Explore)"
+check "conf: quoted value"               block "$(from_conf 'DELEGATE_AGENTS="omp"' Agent Explore)"
+check "conf: commented line is ignored"  allow "$(from_conf '#DELEGATE_AGENTS=omp' Agent Explore)"
+check "conf: allow list from the file"   allow "$(from_conf "$(printf 'DELEGATE_AGENTS=omp\nDELEGATE_AGENTS_ALLOW="Explore Plan"')" Agent Explore)"
+check "conf: allow list replaces default" block "$(from_conf "$(printf 'DELEGATE_AGENTS=omp\nDELEGATE_AGENTS_ALLOW="Explore"')" Agent web-fetch)"
+
+echo 'DELEGATE_AGENTS=omp' >"$CONF"
+got=$(payload Agent Explore | DELEGATE_AGENTS=off python3 "$HOOK" >/dev/null 2>&1; echo $?)
+check "environment off beats conf omp" 0 "$got"
+echo 'DELEGATE_AGENTS=off' >"$CONF"
+got=$(payload Agent Explore | DELEGATE_AGENTS=omp python3 "$HOOK" >/dev/null 2>&1; echo $?)
+check "environment omp beats conf off" 2 "$got"
+rm -f "$CONF"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
