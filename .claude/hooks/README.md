@@ -1,7 +1,8 @@
 # Hooks
 
-Six Claude Code hooks: two chimes, comment-policy enforcement with its
-commit-time layer, and a guard that keeps that layer from being skipped.
+Seven Claude Code hooks: two chimes, comment-policy enforcement with its
+commit-time layer, a guard that keeps that layer from being skipped, and a
+switch that sends subagent work to headless omp.
 Commands below run from the repository root.
 
 | Hook | Event | What it does |
@@ -12,6 +13,7 @@ Commands below run from the repository root.
 | [`no-comment-metadata-precommit.sh`](no-comment-metadata-precommit.sh) | git `pre-commit` | Re-runs the same comment checks over what is actually staged, so a change that reached the file by script instead of by tool is still caught. |
 | [`deny-no-verify.sh`](deny-no-verify.sh) | `PreToolUse` (Bash) | Denies `git commit --no-verify`, `git push --no-verify` and `core.hooksPath` overrides, so the pre-commit layer cannot be waved through. |
 | [`git-hooks-dispatch.sh`](git-hooks-dispatch.sh) | every git hook name | Global entry point for `core.hooksPath`: runs the pre-commit check in every repo, then chains to that repo's own hook of the same name. |
+| [`agents-via-omp.sh`](agents-via-omp.sh) | `PreToolUse` (Agent) | In a session started with `DELEGATE_AGENTS=omp`, denies subagent dispatch and tells Claude to run the brief through headless omp instead. |
 
 ## Install
 
@@ -62,6 +64,7 @@ tests/no-comment-metadata.test.sh   # builds sample files in a temp dir
 tests/no-comment-metadata-precommit.test.sh   # builds throwaway git repos
 tests/deny-no-verify.test.sh
 tests/git-hooks-dispatch.test.sh   # builds throwaway git repos
+tests/agents-via-omp.test.sh
 ```
 
 ---
@@ -439,3 +442,48 @@ Writing this section tripped the first version of the hook twice: documenting a
 flag is not using it.
 
 This binds the agent, not you. Your own shell has no hook in front of it.
+
+---
+
+## `agents-via-omp.sh` — subagent work goes to omp
+
+A `PreToolUse` hook on `Agent`. It does nothing unless the session was started
+with the switch set:
+
+```bash
+DELEGATE_AGENTS=omp claude
+```
+
+In that session every subagent dispatch is denied, and the denial tells Claude
+what to do instead: run the same brief through
+[`omp-run.py`](../../skills/delegate/scripts/omp-run.py), the headless omp
+runner from the [`delegate`](../../skills/delegate/README.md) skill, in the
+background, and check the report against the files itself. The message carries
+the full command with the session's working directory filled in, so Claude does
+not have to load the skill to obey it.
+
+The switch is an environment variable so that it belongs to one session. Other
+sessions, started without it, dispatch subagents as usual.
+
+### What still runs as a subagent
+
+Three agent types pass through, because they stand in for a harness feature
+rather than doing delegated work: `web-fetch`, `claude-code-guide` and
+`statusline-setup`. Everything else is denied, including `fork` and a call that
+names no type.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DELEGATE_AGENTS` | unset | `omp` turns the hook on; anything else leaves subagents alone |
+| `DELEGATE_AGENTS_ALLOW` | `web-fetch claude-code-guide statusline-setup` | space-separated agent types that still run; set it empty to deny all |
+| `DELEGATE_AGENTS_RUNNER` | `~/.claude/skills/delegate/scripts/omp-run.py` | the runner named in the denial |
+
+### Where this stops
+
+Read-only work is a request, not a lock. The denial tells Claude to open a
+search or review brief with a read-only instruction, but the runner starts omp
+with every tool approved, so nothing stops a worker that ignores it.
+
+The hook needs the `delegate` skill installed, since the runner lives there. It
+does not check: a missing runner shows up as a failed command, which Claude
+reports.

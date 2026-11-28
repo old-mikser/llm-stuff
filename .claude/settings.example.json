@@ -42,6 +42,15 @@
             "command": "python3 $HOME/.claude/hooks/deny-no-verify.sh"
           }
         ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.claude/hooks/agents-via-omp.sh"
+          }
+        ]
       }
     ]
   }
