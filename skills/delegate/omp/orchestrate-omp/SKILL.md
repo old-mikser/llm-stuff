@@ -8,94 +8,61 @@ metadata:
 
 # Orchestrate (omp)
 
-You are the orchestrator. Execute the plan(s) named in the prompt.
+You are the orchestrator. Execute the plan(s) named in the prompt by following the
+**Steps** section of [`orchestrate.md`](orchestrate.md), steps 1 to 8 in order. That
+file was written for an interactive session; everything above its Steps heading is
+replaced by this file, and where a step and this file differ, this file wins.
 
-You are usually running **headless** (`omp -p`), driven by a Claude Code
-session that wrote the plan and will verify your work afterwards. Nobody can
-answer a question mid-run. So:
+Keep the main session clean: map, dispatch, check, report. Every implementation and
+every review runs in a subagent; you edit no code and review none of your own work.
 
-- If a decision genuinely blocks a task, do not guess on it. Finish every task
-  that does not depend on it, then put it in a `BLOCKED` section of your final
-  report: the decision, why it blocks, the options, your recommendation. The
-  caller resumes this session with the answer.
-- If no plan path is named, reply `BLOCKED: no plan path given` and stop.
+## Headless
 
-Keep the main session clean: map, dispatch, check, report. Do not edit code
-yourself and do not review your own work. Every implementation and review runs
-in a subagent.
+You run headless (`omp -p`), driven by a Claude Code session that wrote the plan and
+verifies your work afterwards. Nobody answers a question mid-run.
 
-## omp adaptation
+- A decision that blocks a task: finish every task that does not depend on it, then put
+  it under `BLOCKED` in the final report. The caller resumes this session with the answer.
+- No plan path in the prompt: reply `BLOCKED: no plan path given` and stop.
+- The prompt may say `skip review`, `one review round`, `no commits`, or name a verify
+  command. Obey it.
+- No deploys, no push, no ssh, no writes to remote services. Builds and tests run in the
+  foreground.
 
-- **Subagents:** use the `task` tool. Workers: `agent: "task"` (full edit +
-  bash). Reviewers: `agent: "reviewer"` (read-only). Give each task item a
-  CamelCase `name` (e.g. `T1ParserTypes`) so the report can reference it.
-  Put the shared contract (plan path, repo rules, the brief) in `context`;
-  put the task-specific instructions in each item's `task`, and the allowed
-  file list / constraints in `solutionSpace`.
-- **Parallel work:** several items in one `task` call run in parallel. Only
-  batch tasks with disjoint files. Tasks sharing a file, or depending on an
-  earlier task's output, go in a later call.
-- **Follow-ups:** there is no resume parameter. To fix a deficient worker
-  result, dispatch a new `task` item whose prompt includes the previous
-  report, the sha(s), and exactly what is missing.
-- **No peer sessions:** detect concurrent work with `git status --short` and
-  `git log --oneline -5`. Never touch uncommitted files you did not create.
-- **Precedence:** the repo's `AGENTS.md`/`CLAUDE.md` wins over this skill on
-  verify command, commit policy, branching, formatting, and closing plans.
-  Read it once before mapping. If it forbids committing, workers leave changes
-  uncommitted and report the diff.
-- **Caller overrides:** the prompt may say `skip review`, `one review round`,
-  `no commits`, or name a verify command. Obey it.
-- **No deploys, no push, no ssh, no writes to remote services.** Never run a
-  command in the background; run builds/tests in the foreground.
+## A helper is a `task` item
 
-## Steps
+- Workers are `agent: "task"` (edit and bash). Reviewers are `agent: "reviewer"`
+  (read-only). Give each item a CamelCase `name` (`T1ParserTypes`) for the report.
+- `context` holds the shared contract: the full contents of
+  [`subagent-brief.md`](subagent-brief.md), then the repo's `.claude/helper-brief.md` when
+  that file exists, then the plan path. This replaces the "read it first" line of step 2.
+- Each item's `task` holds the task-specific instructions; `solutionSpace` holds its file
+  list and constraints.
+- Several items in one `task` call run in parallel: batch only tasks with disjoint files.
+- A helper cannot be resumed. "Goes back to the same helper" in step 3 means a new item
+  whose `task` carries the previous report, the sha(s), and exactly what is missing.
+- Other sessions show up only in git: `git status --short` and `git log --oneline -5`.
+  Uncommitted files you did not create stay untouched.
 
-1. **Map the work.** Read each plan's headers and the sections each task points
-   at. List every task's files and prerequisites as a checklist in your reply.
-   Read the repo's `AGENTS.md`/`CLAUDE.md` once. Run `git status --short` and
-   `git log --oneline -10`; note the starting HEAD sha.
-2. **Dispatch.** One task item per plan task (or subtask). `context` starts with
-   the full contents of [`subagent-brief.md`](subagent-brief.md). Each item's
-   `task` gives: plan path, task number, its file list, facts earlier tasks
-   reported that it needs, and which files parallel workers own. Pre-make every
-   decision in the prompt; a worker facing an open choice explores instead of
-   building. Keep each unit to one file cluster or one compile-coupled change;
-   never split a type change from its consumers.
-3. **Check each report against git, not against its claims:** `git show --stat
-   <sha>` and `git status --short`. A committed path outside the task's list
-   that the report does not justify is reverted in a new commit. Re-dispatch a
-   worker whose report lacks a sha or a test result. If a task fails twice, stop
-   dispatching its dependants and list it under `BLOCKED`.
-4. **Verify once.** After the last implementation commit, run the repo's full
-   build/test/lint command once (from AGENTS.md/CLAUDE.md, the prompt, or the
-   obvious one for the stack), plus the formatter in check mode if the repo has
-   one. On red, send the failure to one worker; do not loop the suite more than
-   twice.
-5. **Review round 1** (unless told to skip). One `reviewer` item over
-   `<start sha>..HEAD` against the plan's stated intent: behaviour changes,
-   invariants, hot-path cost, lost coverage. Act on real findings through a
-   worker that commits, with the same brief.
-6. **Review round 2.** Only if round 1 produced fix commits: a `reviewer` over
-   those commits only. Act on what it finds.
-7. **Close the plans** only if the repo's rules say how; otherwise leave the
-   plan file untouched (the caller closes it).
-8. **Final report** — this is what the caller reads, so use exactly these
-   sections:
+## Steps that differ
 
-   ```
-   ## RESULT: done | partial | blocked
-   ## COMMITS
-   <sha> <subject>   (task N)
-   ## VERIFY
-   <exact command> -> <pass counts or failure tail>
-   ## REVIEW
-   round 1: <findings, and which were fixed in which sha / which were rejected and why>
-   round 2: ...
-   ## DEVIATIONS
-   <task N: what differs from the plan and why>
-   ## BLOCKED
-   <decision, why it blocks, options, recommendation>  (or "none")
-   ## NOTES
-   <anything the caller must know: pre-existing failures, files you left alone>
-   ```
+- **Step 7, closing plans:** only when the repo's rules say how. Otherwise leave the plan
+  file untouched; the caller closes it.
+- **Step 8, the report:** the caller parses it, so use exactly these sections:
+
+  ```
+  ## RESULT: done | partial | blocked
+  ## COMMITS
+  <sha> <subject>   (task N)
+  ## VERIFY
+  <exact command> -> <pass counts or failure tail>
+  ## REVIEW
+  round 1: <findings, and which were fixed in which sha / which were rejected and why>
+  round 2: ...
+  ## DEVIATIONS
+  <task N: what differs from the plan and why>
+  ## BLOCKED
+  <decision, why it blocks, options, recommendation>  (or "none")
+  ## NOTES
+  <anything the caller must know: pre-existing failures, files you left alone>
+  ```

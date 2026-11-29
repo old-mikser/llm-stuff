@@ -102,23 +102,65 @@ rm -f "$CONF"
 
 start='{"hook_event_name": "SessionStart", "cwd": "/work/repo", "source": "startup"}'
 out=$(printf '%s' "$start" | env -u DELEGATE_AGENTS_ALLOW -u DELEGATE_AGENTS_RUNNER DELEGATE_AGENTS=omp python3 "$HOOK" 2>/dev/null; echo "rc=$?")
-case "$out" in *"omp-run.py --cwd /work/repo"*"rc=0") got=yes ;; *) got=no ;; esac
-check "session start, omp: states the switch and the runner" yes "$got"
+case "$out" in *"omp workers"*"delegate skill"*"rc=0") got=yes ;; *) got=no ;; esac
+check "session start, omp: states the switch and names the skill" yes "$got"
 case "$out" in *"web-fetch claude-code-guide statusline-setup"*) got=yes ;; *) got=no ;; esac
 check "session start, omp: names the types that still run" yes "$got"
-case "$out" in *"judgement = the runner default"*) got=yes ;; *) got=no ;; esac
-check "session start, omp: no model key means the runner default" yes "$got"
-out=$(printf '%s' "$start" | DELEGATE_AGENTS=omp DELEGATE_OMP_MODEL_JUDGEMENT=big/model python3 "$HOOK" 2>/dev/null)
-case "$out" in *"judgement = --model big/model; mechanical = the runner default"*) got=yes ;; *) got=no ;; esac
-check "session start, omp: a role model comes from its key" yes "$got"
+case "$out" in *"--model"*|*"sonnet"*) got=yes ;; *) got=no ;; esac
+check "session start, omp: no model is named" no "$got"
 out=$(printf '%s' "$start" | env -u DELEGATE_CLAUDE_MODEL_JUDGEMENT -u DELEGATE_CLAUDE_MODEL_MECHANICAL DELEGATE_AGENTS=off python3 "$HOOK" 2>/dev/null; echo "rc=$?")
-case "$out" in *"Claude subagents"*"judgement = opus; mechanical = sonnet"*"rc=0") got=yes ;; *) got=no ;; esac
+case "$out" in *"Claude subagents"*"judgement = opus; mechanical = sonnet"*"delegate skill"*"rc=0") got=yes ;; *) got=no ;; esac
 check "session start, off: subagents with a model for each role" yes "$got"
 case "$out" in *"omp"*) got=yes ;; *) got=no ;; esac
 check "session start, off: omp is not named" no "$got"
-msg=$(payload Agent Explore | DELEGATE_AGENTS=omp DELEGATE_OMP_MODEL_MECHANICAL=small/model python3 "$HOOK" 2>&1 >/dev/null)
-case "$msg" in *"mechanical = --model small/model"*) got=yes ;; *) got=no ;; esac
-check "denial names the model for each role" yes "$got"
+msg=$(payload Agent Explore | DELEGATE_AGENTS=omp python3 "$HOOK" 2>&1 >/dev/null)
+case "$msg" in *"--role <judgement|mechanical>"*"--brief <file>"*) got=yes ;; *) got=no ;; esac
+check "denial gives the role and brief form" yes "$got"
+
+# Switch off: the hook holds a subagent dispatch to the role's model and the repo brief.
+REPO="$TMP/repo"
+mkdir -p "$REPO/.claude"
+
+agent() { # json-of-tool_input [cwd] -> hook stdout, switch off
+    python3 -c 'import json,sys; print(json.dumps({"tool_name":"Agent","cwd":sys.argv[2],"tool_input":json.loads(sys.argv[1])}))' "$1" "${2:-$REPO}" \
+        | env -u DELEGATE_CLAUDE_MODEL_JUDGEMENT -u DELEGATE_CLAUDE_MODEL_ASK DELEGATE_AGENTS=off python3 "$HOOK" 2>/dev/null
+}
+field() { # dotted.path -> value from hook JSON on stdin, or "-" when there is no output
+    python3 -c '
+import json, sys
+text = sys.stdin.read().strip()
+if not text:
+    print("-"); sys.exit()
+v = json.loads(text)["hookSpecificOutput"]
+for k in sys.argv[1].split("."):
+    v = v.get(k, "-") if isinstance(v, dict) else "-"
+print(v)' "$1"
+}
+
+check "off: a model and no repo brief pass untouched" "-" "$(agent '{"prompt":"p","model":"sonnet"}' | field permissionDecision)"
+out=$(agent '{"prompt":"p","description":"d"}')
+check "off: a missing model becomes judgement"  opus  "$(printf '%s' "$out" | field updatedInput.model)"
+check "off: the rewrite is an allow"            allow "$(printf '%s' "$out" | field permissionDecision)"
+check "off: the rewrite keeps the other fields" d     "$(printf '%s' "$out" | field updatedInput.description)"
+case "$(printf '%s' "$out" | field additionalContext)" in *"judgement (opus)"*) got=yes ;; *) got=no ;; esac
+check "off: the rewrite tells Claude the model"  yes "$got"
+out=$(payload Agent web-fetch | DELEGATE_AGENTS=off python3 "$HOOK" 2>/dev/null)
+check "off: an allowed type is left alone" "" "$out"
+check "off: a fable helper asks the user" ask "$(agent '{"prompt":"p","model":"fable"}' | field permissionDecision)"
+check "off: a full fable id asks too"     ask "$(agent '{"prompt":"p","model":"claude-fable-5-2"}' | field permissionDecision)"
+check "off: a fork asks the user"         ask "$(agent '{"prompt":"p","subagent_type":"fork"}' | field permissionDecision)"
+
+printf 'Never read .env\n' >"$REPO/.claude/helper-brief.md"
+out=$(agent '{"prompt":"dig","model":"sonnet"}')
+check "off: the repo brief leads the prompt" "[repo helper brief]
+Never read .env
+
+dig" "$(printf '%s' "$out" | field updatedInput.prompt)"
+check "off: the given model is kept"         sonnet "$(printf '%s' "$out" | field updatedInput.model)"
+check "off: a brief alone adds no note"      "-" "$(printf '%s' "$out" | field additionalContext)"
+out=$(agent '{"prompt":"[repo helper brief]\nNever read .env\n\ndig","model":"sonnet"}')
+check "off: a prompt that carries the brief is not doubled" "" "$out"
+rm "$REPO/.claude/helper-brief.md"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

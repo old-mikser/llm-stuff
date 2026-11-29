@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-# PreToolUse hook (Agent): while DELEGATE_AGENTS=omp is set in agents-via-omp.conf,
-# denies subagent dispatch and points Claude at the headless omp runner instead.
-# As a SessionStart hook it names the helper type and the model for each role, so
-# skills and notes can say "judgement helper" and never name a tool or a model.
+# Helpers hook: SessionStart says what a helper is in this session, PreToolUse (Agent)
+# holds every dispatch to it. The switch and the models live in agents-via-omp.conf.
+#   DELEGATE_AGENTS=omp  an Agent call is denied and pointed at the headless omp runner
+#   otherwise            an Agent call gets the role's model and the repo's helper brief
 import json, os, sys
 from pathlib import Path
 
 DEFAULT_ALLOW = "web-fetch claude-code-guide statusline-setup"
 DEFAULT_RUNNER = "~/.claude/skills/delegate/scripts/omp-run.py"
+REPO_BRIEF = ".claude/helper-brief.md"
+BRIEF_MARK = "[repo helper brief]"
 KEYS = (
     "DELEGATE_AGENTS", "DELEGATE_AGENTS_ALLOW", "DELEGATE_AGENTS_RUNNER",
-    "DELEGATE_OMP_MODEL_JUDGEMENT", "DELEGATE_OMP_MODEL_MECHANICAL",
     "DELEGATE_CLAUDE_MODEL_JUDGEMENT", "DELEGATE_CLAUDE_MODEL_MECHANICAL",
+    "DELEGATE_CLAUDE_MODEL_ASK",
 )
 ROLES = "judgement = plan writers and reviewers; mechanical = edits by a clear spec, and lookups"
 WHEN = ("A dig that needs more than about 5 reads of logs, a database or a chain goes to a helper, "
         "read-only: keep the conclusions, and check its report against the files and git.")
+SKILL = "Before the first helper of a session, load the delegate skill: it holds the command and the rules."
 
 
 def settings():
@@ -46,49 +49,65 @@ except Exception:
 allow = conf.get("DELEGATE_AGENTS_ALLOW", DEFAULT_ALLOW).split()
 runner = conf.get("DELEGATE_AGENTS_RUNNER", DEFAULT_RUNNER)
 cwd = payload.get("cwd") or "<repo>"
-
-
-def omp_model(role):
-    name = conf.get(f"DELEGATE_OMP_MODEL_{role}", "").strip()
-    return f"--model {name}" if name else "the runner default (no --model)"
-
-
-omp_models = f"Model by role: judgement = {omp_model('JUDGEMENT')}; mechanical = {omp_model('MECHANICAL')}."
+judgement = conf.get("DELEGATE_CLAUDE_MODEL_JUDGEMENT", "").strip() or "opus"
+mechanical = conf.get("DELEGATE_CLAUDE_MODEL_MECHANICAL", "").strip() or "sonnet"
+ask_models = conf.get("DELEGATE_CLAUDE_MODEL_ASK", "fable").lower().split()
 
 if payload.get("hook_event_name") == "SessionStart":
     if omp:
         print(f"""Helpers in this session are headless omp workers. An Agent call is denied, except these types: {" ".join(allow) or "none"}.
-To use a helper, write the brief to a file, then run through Bash with run_in_background: true:
-  python3 {runner} --cwd {cwd} --max-cost 1 --max-time 20m --prompt-file <file>
-{omp_models}
+{WHEN}
+{SKILL}""")
+    else:
+        print(f"""Helpers in this session are Claude subagents (the Agent tool). Pass `model` on every Agent call: judgement = {judgement}; mechanical = {mechanical}. A call without one runs as judgement.
 Roles: {ROLES}.
 {WHEN}
-To implement a written plan, use the delegate skill.""")
-    else:
-        judgement = conf.get("DELEGATE_CLAUDE_MODEL_JUDGEMENT", "").strip() or "opus"
-        mechanical = conf.get("DELEGATE_CLAUDE_MODEL_MECHANICAL", "").strip() or "sonnet"
-        print(f"""Helpers in this session are Claude subagents (the Agent tool). Pass `model` on every Agent call: judgement = {judgement}; mechanical = {mechanical}.
-Roles: {ROLES}.
-{WHEN}""")
+{SKILL}""")
     sys.exit(0)
 
-if not omp or (payload.get("tool_name") or "") not in ("Agent", "Task"):
+if (payload.get("tool_name") or "") not in ("Agent", "Task"):
     sys.exit(0)
 
-kind = (payload.get("tool_input") or {}).get("subagent_type") or "general-purpose"
+tool_input = payload.get("tool_input") or {}
+kind = tool_input.get("subagent_type") or "general-purpose"
 if kind in allow:
     sys.exit(0)
 
-print(f"""BLOCKED: subagents are switched off (DELEGATE_AGENTS=omp). Send the same brief to headless omp instead.
+if omp:
+    print(f"""BLOCKED: helpers in this session are omp workers (DELEGATE_AGENTS=omp). Write the same brief to a file and run it through Bash with run_in_background: true:
 
-  python3 {runner} --cwd {cwd} --max-cost 1 --max-time 20m "<brief>"
+  python3 {runner} --cwd {cwd} --role <judgement|mechanical> [--read-only] --brief <file>
 
-- {omp_models}
-- Run it through Bash with run_in_background: true and wait for the notification; do not poll.
-- The brief is all omp knows: state the goal, the files, what is already ruled out, and the report you want back.
-- For search, exploration or review, start the brief with "Read-only: do not edit, create or delete files, and do not commit."
-- A long brief goes in a file: add --prompt-file <file>.
-- Follow up in the same omp session with --resume <SESSION> from the report.
-- To implement a written plan, use the delegate skill instead of a bare brief.
-- Check what omp reports against the files and git yourself before relying on it.""", file=sys.stderr)
-sys.exit(2)
+The delegate skill holds the rules, and the form that implements a written plan.""", file=sys.stderr)
+    sys.exit(2)
+
+
+def decide(decision, reason, **extra):
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": decision,
+        "permissionDecisionReason": reason, **extra}}))
+    sys.exit(0)
+
+
+model = str(tool_input.get("model") or "").strip()
+if kind == "fork":
+    decide("ask", "A fork copies this whole session and runs on its model; a fresh helper with its own brief is the default.")
+if any(name in model.lower() for name in ask_models):
+    decide("ask", f"A {model} helper needs the operator's permit.")
+
+updated = dict(tool_input)
+note = {}
+if not model:
+    updated["model"] = judgement
+    note["additionalContext"] = f"Helpers hook: no model was passed, so this helper runs as judgement ({judgement})."
+prompt = tool_input.get("prompt")
+if isinstance(prompt, str) and BRIEF_MARK not in prompt and cwd != "<repo>":
+    try:
+        brief = (Path(cwd) / REPO_BRIEF).read_text().strip()
+    except OSError:
+        brief = ""
+    if brief:
+        updated["prompt"] = f"{BRIEF_MARK}\n{brief}\n\n{prompt}"
+if updated != tool_input:
+    decide("allow", "helpers hook", updatedInput=updated, **note)
+sys.exit(0)

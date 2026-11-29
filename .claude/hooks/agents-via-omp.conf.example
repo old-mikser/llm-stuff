@@ -4,21 +4,26 @@
 # effect at once, in every running session. Every key is optional; an
 # environment variable of the same name wins over the file.
 
-# omp — deny subagent dispatch and tell Claude to run the brief through omp
-# off — subagents run as usual (default)
+# omp — helpers are omp workers: a subagent dispatch is denied and sent to omp
+# off — helpers are Claude subagents (default)
 DELEGATE_AGENTS=off
 
-# Agent types that still run as subagents while the switch is on. Space-separated.
+# Agent types the hook leaves alone in both modes. Space-separated.
 DELEGATE_AGENTS_ALLOW="web-fetch claude-code-guide statusline-setup"
 
 # The runner named in the denial. Empty means the delegate skill's omp-run.py.
 #DELEGATE_AGENTS_RUNNER=
 
-# The model for each helper role. Skills and notes name the role only; the
-# session-start note prints these. Empty on the omp side means the runner default.
+# The model for each helper role. Skills and notes name the role only.
 #   judgement  — plan writers and reviewers
 #   mechanical — edits by a clear spec, and lookups
+# The omp runner reads the OMP pair (empty means its default). The CLAUDE pair is
+# printed at session start, and a subagent call with no model gets the judgement one.
 #DELEGATE_OMP_MODEL_JUDGEMENT=
 #DELEGATE_OMP_MODEL_MECHANICAL=
 #DELEGATE_CLAUDE_MODEL_JUDGEMENT=opus
 #DELEGATE_CLAUDE_MODEL_MECHANICAL=sonnet
+
+# A subagent call for one of these models, or a fork, prompts the user first.
+# Space-separated, matched inside the model name; empty asks for none.
+#DELEGATE_CLAUDE_MODEL_ASK=fable

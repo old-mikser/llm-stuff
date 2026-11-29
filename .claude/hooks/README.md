@@ -13,7 +13,7 @@ Commands below run from the repository root.
 | [`no-comment-metadata-precommit.sh`](no-comment-metadata-precommit.sh) | git `pre-commit` | Re-runs the same comment checks over what is actually staged, so a change that reached the file by script instead of by tool is still caught. |
 | [`deny-no-verify.sh`](deny-no-verify.sh) | `PreToolUse` (Bash) | Denies `git commit --no-verify`, `git push --no-verify` and `core.hooksPath` overrides, so the pre-commit layer cannot be waved through. |
 | [`git-hooks-dispatch.sh`](git-hooks-dispatch.sh) | every git hook name | Global entry point for `core.hooksPath`: runs the pre-commit check in every repo, then chains to that repo's own hook of the same name. |
-| [`agents-via-omp.sh`](agents-via-omp.sh) | `PreToolUse` (Agent), `SessionStart` | While `DELEGATE_AGENTS=omp` is set in `agents-via-omp.conf`, denies subagent dispatch and tells Claude to run the brief through headless omp instead. |
+| [`agents-via-omp.sh`](agents-via-omp.sh) | `PreToolUse` (Agent), `SessionStart` | Decides what a helper is: with `DELEGATE_AGENTS=omp` in `agents-via-omp.conf` a subagent dispatch is denied and sent to headless omp; otherwise it gets the role's model and the repo's helper brief. |
 
 ## Install
 
@@ -65,6 +65,7 @@ tests/no-comment-metadata-precommit.test.sh   # builds throwaway git repos
 tests/deny-no-verify.test.sh
 tests/git-hooks-dispatch.test.sh   # builds throwaway git repos
 tests/agents-via-omp.test.sh
+tests/omp-run.test.sh              # the delegate skill's runner, against a stand-in omp
 ```
 
 ---
@@ -445,36 +446,47 @@ This binds the agent, not you. Your own shell has no hook in front of it.
 
 ---
 
-## `agents-via-omp.sh` — subagent work goes to omp
+## `agents-via-omp.sh` — every helper dispatch goes one way
 
-A `PreToolUse` hook on `Agent`. It does nothing until you switch it on in
-`agents-via-omp.conf`, next to the hook (copy
-[`agents-via-omp.conf.example`](agents-via-omp.conf.example)):
+A **helper** is a separate worker the main session hands work to. This hook
+decides what a helper is, says so when a session starts, and holds every
+`Agent` call to it. The switch is in `agents-via-omp.conf`, next to the hook
+(copy [`agents-via-omp.conf.example`](agents-via-omp.conf.example)):
 
 ```bash
-DELEGATE_AGENTS=omp    # off, or no file at all: subagents run as usual
+DELEGATE_AGENTS=omp    # off, or no file at all: helpers are Claude subagents
 ```
 
-Registered under `SessionStart` too, the same script opens every session with
-a note: what a helper is (an omp worker while the switch is on, a Claude
-subagent while it is off), the model for each of two roles, and when a dig
-should go to a helper. Skills and notes can then say "a judgement helper" or
-"a mechanical helper" and never name a tool or a model:
+**Under `SessionStart`** it prints three or four lines: what a helper is in this
+session, when a dig should go to one, and a pointer to the
+[`delegate`](../../skills/delegate/README.md) skill, which holds the rules. The
+rules load only in a session that delegates.
+
+**Under `PreToolUse` (Agent), switch on**, a subagent dispatch is denied, and the
+denial gives the command that sends the same brief to headless omp through
+[`omp-run.py`](../../skills/delegate/scripts/omp-run.py). The runner takes a role
+and reads the model for it from the same conf file:
 
 ```bash
 DELEGATE_OMP_MODEL_JUDGEMENT=       # plan writers, reviewers; empty: runner default
 DELEGATE_OMP_MODEL_MECHANICAL=      # edits by a clear spec, lookups
-DELEGATE_CLAUDE_MODEL_JUDGEMENT=opus
-DELEGATE_CLAUDE_MODEL_MECHANICAL=sonnet
 ```
 
-While it is on, every subagent dispatch is denied, and the denial tells Claude
-what to do instead: run the same brief through
-[`omp-run.py`](../../skills/delegate/scripts/omp-run.py), the headless omp
-runner from the [`delegate`](../../skills/delegate/README.md) skill, in the
-background, and check the report against the files itself. The message carries
-the full command with the session's working directory filled in, so Claude does
-not have to load the skill to obey it.
+**Switch off**, a subagent dispatch runs, and the hook rewrites it where needed
+instead of denying it, so Claude never has to write the brief twice:
+
+- a call with no `model` gets the judgement model, and Claude is told so (a
+  subagent with no model inherits the parent's);
+- the repo's `.claude/helper-brief.md`, when there is one, is put in front of the
+  prompt, so a repo's rules for helpers reach every helper without being pasted;
+- a call for a model named in `DELEGATE_CLAUDE_MODEL_ASK`, or a `fork`, which
+  copies the whole session onto the parent's model, prompts the user.
+
+```bash
+DELEGATE_CLAUDE_MODEL_JUDGEMENT=opus
+DELEGATE_CLAUDE_MODEL_MECHANICAL=sonnet
+DELEGATE_CLAUDE_MODEL_ASK=fable     # space-separated; matched inside the model name
+```
 
 The file is read on every `Agent` call. Flipping it takes effect on the next
 dispatch in every running session; nothing needs a restart.
@@ -484,25 +496,33 @@ session opts out of, or into, what the file says: `DELEGATE_AGENTS=off claude`.
 To set it for one project, put it under `env` in that project's
 `.claude/settings.local.json`.
 
-### What still runs as a subagent
+### Types the hook leaves alone
 
-Three agent types pass through, because they stand in for a harness feature
-rather than doing delegated work: `web-fetch`, `claude-code-guide` and
-`statusline-setup`. Everything else is denied, including `fork` and a call that
-names no type.
+Three agent types pass through untouched in both modes, because they stand in
+for a harness feature rather than doing delegated work: `web-fetch`,
+`claude-code-guide` and `statusline-setup`. Everything else is a helper,
+including `fork` and a call that names no type.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `DELEGATE_AGENTS` | `off` | `omp` turns the hook on; anything else leaves subagents alone |
-| `DELEGATE_AGENTS_ALLOW` | `web-fetch claude-code-guide statusline-setup` | space-separated agent types that still run; set it empty to deny all |
+| `DELEGATE_AGENTS` | `off` | `omp` sends helpers to omp; anything else leaves them as subagents |
+| `DELEGATE_AGENTS_ALLOW` | `web-fetch claude-code-guide statusline-setup` | space-separated agent types the hook leaves alone; set it empty for none |
 | `DELEGATE_AGENTS_RUNNER` | `~/.claude/skills/delegate/scripts/omp-run.py` | the runner named in the denial |
+| `DELEGATE_AGENTS_CONF` | `~/.claude/hooks/agents-via-omp.conf` | environment only: where the runner looks for the conf file |
 
 ### Where this stops
 
-Read-only work is a request, not a lock. The denial tells Claude to open a
-search or review brief with a read-only instruction, but the runner starts omp
-with every tool approved, so nothing stops a worker that ignores it.
+Read-only work is a request, not a lock. The runner's `--read-only` puts a
+read-only instruction in front of the brief and flags a commit in its report,
+but it starts omp with every tool approved, so nothing stops a worker that
+ignores it.
 
-The hook needs the `delegate` skill installed, since the runner lives there. It
-does not check: a missing runner shows up as a failed command, which Claude
-reports.
+The subagent rewrite uses `updatedInput`, which replaces the whole tool input
+and has to come with `permissionDecision: "allow"`, so a rewritten Agent call
+skips its permission prompt. The hooks reference documents `updatedInput` for
+every tool but does not mention Agent by name; if a release drops it, the call
+runs as Claude wrote it.
+
+The hook needs the `delegate` skill installed, since the runner and the rules
+live there. It does not check: a missing runner shows up as a failed command,
+which Claude reports.

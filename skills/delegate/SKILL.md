@@ -1,96 +1,79 @@
 ---
 name: delegate
-description: "Hand implementation of a plan to omp (oh-my-pi) running DeepSeek, then verify the result and loop fixes back into the same omp session. Claude plans and verifies; omp implements. Use when the user says delegate / hand off / let omp (or deepseek) implement, or invokes /delegate."
+description: "Helpers: hand a dig, a task or a written plan to a helper (a headless omp worker or a Claude subagent) and check what comes back. Load before the first helper of a session, or when the user says delegate / hand off / let omp implement."
 ---
 
-# Delegate implementation to omp
+# Helpers
 
-Division of labour: **you (Claude) plan and verify; omp + DeepSeek implements.**
-You never edit the implementation yourself in this flow — fixes go back to omp.
+A **helper** is a separate worker with its own context: a headless omp worker or a
+Claude subagent, whichever the session-start note names. The `agents-via-omp` hook
+holds every dispatch to that choice, so this file names two **roles** and never a model:
 
-Runner: `~/.claude/skills/delegate/scripts/omp-run.py` wraps `omp -p --mode json`
-and prints `SESSION / STATUS / COST / TOOLS / FILES / LOG` plus the worker's final
-message. Default model `opencode-go/deepseek-v4.1-flash` (override `--model`
-or env `OMP_WORKER_MODEL`). Logs go to `~/.cache/omp-runs/<repo>/`.
+- **judgement**: plan writers and reviewers;
+- **mechanical**: edits by a clear spec, lookups, digs.
 
-Inside omp, the `orchestrate-omp` skill (`~/.omp/agent/skills/orchestrate-omp/`)
-dispatches parallel DeepSeek `task` workers and reviewers and ends with a fixed
-report (`RESULT / COMMITS / VERIFY / REVIEW / DEVIATIONS / BLOCKED / NOTES`).
+## What goes to a helper
 
-## 1. Plan
+- **A dig** over about 5 reads of logs, a database or a chain: a read-only helper, given
+  the known facts and a cap on the report. Keep only its conclusions.
+- **Large multi-file work** after the plan is approved. A quick edit stays inline.
+- **A written plan**: with omp helpers follow [`plan.md`](plan.md); with Claude subagents
+  the user runs `/orchestrate`.
+- **Drafting a multi-item plan**: [`plan-writers.md`](plan-writers.md).
 
-- If there's no plan yet, write one with the user. Save it in the repo where
-  plans live (`plans/`, `docs/plans/`, …; else `.plans/<slug>.md`).
-- Make it executable by a weaker model: numbered tasks, each with its **exact
-  file list**, the concrete change, pre-made decisions (names, signatures,
-  libraries), how to test it, and dependencies between tasks. Ambiguity is the
-  #1 cause of bad DeepSeek output — resolve it in the plan, not in the run.
-- Name the verify command (build + tests + lint) in the plan.
-- Show the user the plan and get a go-ahead unless they already said to run
-  straight through.
+## The brief
 
-## 2. Prepare
+The brief is all the helper knows. Write it to a file.
 
-- `git status --short` and note `BASE=$(git rev-parse HEAD)`. If the tree has
-  uncommitted changes that aren't the plan file, ask the user whether to commit,
-  stash, or proceed (workers will leave foreign changes alone).
-- Commit the plan file itself so workers see a clean tree.
-- Optional, if the user wants isolation: `git switch -c omp/<slug>`.
+- **One unit**: one file cluster or one compile-coupled change, a type change together
+  with its consumers. Helpers overrun any budget you state, so the unit's size is the
+  only cap that holds.
+- **Every decision made**: names, signatures, libraries, the file list. A helper facing
+  an open choice explores.
+- **What is known and what is ruled out**, so it does not re-derive either.
+- **The report you want** and its length.
+- "If a failure looks like a production bug, stop and report."
 
-## 3. Hand off
+Repo rules stay out of the brief: the repo's `.claude/helper-brief.md` is put in front of
+every brief automatically (the runner does it for omp, the hook for a subagent). A rule
+every helper in a repo needs is added to that file.
 
-Pick the mode:
+## Send it
 
-- **orchestrate** (default; plans with ≥2 tasks):
-  ```bash
-  python3 ~/.claude/skills/delegate/scripts/omp-run.py --cwd <repo> \
-    --max-cost 3 --max-time 60m \
-    "Load skill://orchestrate-omp and follow it exactly. Plan: <plan path>. Verify command: <cmd>. <overrides, e.g. 'one review round'>"
-  ```
-- **direct** (one small task, ≤ ~3 files): skip the orchestrator:
-  ```bash
-  python3 ~/.claude/skills/delegate/scripts/omp-run.py --cwd <repo> \
-    --max-cost 1 --max-time 20m --prompt-file <plan> \
-    "Implement this plan. Commit by explicit path. Run <cmd>. Report commits, test result, deviations."
-  ```
-
-Run it with `run_in_background: true` (runs exceed the 10-min foreground limit)
-and wait for the completion notification — don't poll. Tell the user it's
-running and roughly what's happening. Record the `SESSION` id.
-
-## 4. Verify (your job — don't trust the report)
-
-1. `git log --oneline $BASE..HEAD` and `git diff --stat $BASE..HEAD`; check
-   `git status --short` for leftovers.
-2. Read the actual diff against the plan, task by task: is each task done, did
-   anything land outside its file list, any stubs/TODOs/skipped tests, deleted
-   or weakened assertions, swallowed errors?
-3. Run the verify command yourself.
-4. Answer anything under `BLOCKED`, using the user if it's their decision.
-
-## 5. Fix loop
-
-If anything is wrong, send a precise fix list back into the **same session**:
+**omp worker**, through Bash with `run_in_background: true`; wait for the notification:
 
 ```bash
-python3 ~/.claude/skills/delegate/scripts/omp-run.py --cwd <repo> --resume <SESSION> \
-  --max-cost 1 --max-time 30m \
-  "Verification found these problems: <numbered list with file:line, expected vs actual, failing test output>. Fix them via workers per orchestrate-omp, then give the same final report."
+python3 ~/.claude/skills/delegate/scripts/omp-run.py --cwd <repo> \
+  --role <judgement|mechanical> [--read-only] --brief <file>
 ```
 
-Max **2** fix rounds. If it's still wrong after that, stop and report to the
-user what's left, with your recommendation (fix manually, re-plan, or use a
-stronger model with `--model`).
+Limits default to $1 and 20 minutes (`--max-cost`, `--max-time`). Exit 3 means the cost
+limit was hit: treat the work as partial and ask the user before raising it. A follow-up
+goes to the same session: `--resume <SESSION> --brief <file>`.
 
-## 6. Report to the user
+**Claude subagent**, through the Agent tool with the role's `model` from the session-start
+note, as a fresh helper with its own brief. Add to the brief of one that builds or tests:
 
-Short: commits (`$BASE..HEAD`), verify result, what you checked, fixes you had
-omp make, total cost (sum of COST lines), anything left. Never push.
+- "Run verification as plain Bash with a long `timeout` (600000 ms), in the foreground."
+- "Wait on the log file, never on `pgrep -f`": the pattern matches the waiting shell.
 
-## Notes
+A follow-up goes to the same helper with SendMessage.
 
-- The runner exits 3 when `--max-cost` was hit; treat that as partial and ask
-  before raising the limit.
-- Full event log is in the `LOG` path; grep it if the report is unclear.
-- `omp` subagents use omp's default model (`opencode-go/deepseek-v4.1-flash`
-  in `~/.omp/agent/config.yml`).
+## Check the report
+
+A helper's report is a claim. Helpers commit when told not to, edit outside their file
+list and misreport what they changed.
+
+1. Compare `git status --short` and `git diff --stat <base>..HEAD` with the brief. The
+   runner prints these as `BASE`, `COMMITS` and `DIRTY` (what is newly dirty since the run began).
+2. Revert an out-of-scope change in a new commit.
+3. Re-derive a number before quoting it.
+
+Done when every changed path is one the brief named or one you reverted.
+
+## Stop a helper
+
+"Stop" means a message: "finish the current piece, commit it green, stop, report what is
+left". The rest goes to fresh helpers. A message reaches a subagent at its next tool step,
+so say it is queued. An omp run takes no message mid-run; it ends at its limits. Killing a
+helper of either kind needs the user's yes first.
