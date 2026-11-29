@@ -13,3 +13,12 @@ DELEGATE_AGENTS_ALLOW="web-fetch claude-code-guide statusline-setup"
 
 # The runner named in the denial. Empty means the delegate skill's omp-run.py.
 #DELEGATE_AGENTS_RUNNER=
+
+# The model for each helper role. Skills and notes name the role only; the
+# session-start note prints these. Empty on the omp side means the runner default.
+#   judgement  — plan writers and reviewers
+#   mechanical — edits by a clear spec, and lookups
+#DELEGATE_OMP_MODEL_JUDGEMENT=
+#DELEGATE_OMP_MODEL_MECHANICAL=
+#DELEGATE_CLAUDE_MODEL_JUDGEMENT=opus
+#DELEGATE_CLAUDE_MODEL_MECHANICAL=sonnet

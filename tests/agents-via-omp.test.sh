@@ -106,8 +106,19 @@ case "$out" in *"omp-run.py --cwd /work/repo"*"rc=0") got=yes ;; *) got=no ;; es
 check "session start, omp: states the switch and the runner" yes "$got"
 case "$out" in *"web-fetch claude-code-guide statusline-setup"*) got=yes ;; *) got=no ;; esac
 check "session start, omp: names the types that still run" yes "$got"
-out=$(printf '%s' "$start" | DELEGATE_AGENTS=off python3 "$HOOK" 2>&1; echo "rc=$?")
-check "session start, off: silent" "rc=0" "$out"
+case "$out" in *"judgement = the runner default"*) got=yes ;; *) got=no ;; esac
+check "session start, omp: no model key means the runner default" yes "$got"
+out=$(printf '%s' "$start" | DELEGATE_AGENTS=omp DELEGATE_OMP_MODEL_JUDGEMENT=big/model python3 "$HOOK" 2>/dev/null)
+case "$out" in *"judgement = --model big/model; mechanical = the runner default"*) got=yes ;; *) got=no ;; esac
+check "session start, omp: a role model comes from its key" yes "$got"
+out=$(printf '%s' "$start" | env -u DELEGATE_CLAUDE_MODEL_JUDGEMENT -u DELEGATE_CLAUDE_MODEL_MECHANICAL DELEGATE_AGENTS=off python3 "$HOOK" 2>/dev/null; echo "rc=$?")
+case "$out" in *"Claude subagents"*"judgement = opus; mechanical = sonnet"*"rc=0") got=yes ;; *) got=no ;; esac
+check "session start, off: subagents with a model for each role" yes "$got"
+case "$out" in *"omp"*) got=yes ;; *) got=no ;; esac
+check "session start, off: omp is not named" no "$got"
+msg=$(payload Agent Explore | DELEGATE_AGENTS=omp DELEGATE_OMP_MODEL_MECHANICAL=small/model python3 "$HOOK" 2>&1 >/dev/null)
+case "$msg" in *"mechanical = --model small/model"*) got=yes ;; *) got=no ;; esac
+check "denial names the model for each role" yes "$got"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

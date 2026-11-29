@@ -455,10 +455,18 @@ A `PreToolUse` hook on `Agent`. It does nothing until you switch it on in
 DELEGATE_AGENTS=omp    # off, or no file at all: subagents run as usual
 ```
 
-Registered under `SessionStart` too, the same script prints the switch state
-and the runner command when a session opens, so Claude writes its first brief
-for omp instead of learning the switch from a denial. It prints nothing while
-the switch is off.
+Registered under `SessionStart` too, the same script opens every session with
+a note: what a helper is (an omp worker while the switch is on, a Claude
+subagent while it is off), the model for each of two roles, and when a dig
+should go to a helper. Skills and notes can then say "a judgement helper" or
+"a mechanical helper" and never name a tool or a model:
+
+```bash
+DELEGATE_OMP_MODEL_JUDGEMENT=       # plan writers, reviewers; empty: runner default
+DELEGATE_OMP_MODEL_MECHANICAL=      # edits by a clear spec, lookups
+DELEGATE_CLAUDE_MODEL_JUDGEMENT=opus
+DELEGATE_CLAUDE_MODEL_MECHANICAL=sonnet
+```
 
 While it is on, every subagent dispatch is denied, and the denial tells Claude
 what to do instead: run the same brief through
