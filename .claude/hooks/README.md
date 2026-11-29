@@ -13,7 +13,7 @@ Commands below run from the repository root.
 | [`no-comment-metadata-precommit.sh`](no-comment-metadata-precommit.sh) | git `pre-commit` | Re-runs the same comment checks over what is actually staged, so a change that reached the file by script instead of by tool is still caught. |
 | [`deny-no-verify.sh`](deny-no-verify.sh) | `PreToolUse` (Bash) | Denies `git commit --no-verify`, `git push --no-verify` and `core.hooksPath` overrides, so the pre-commit layer cannot be waved through. |
 | [`git-hooks-dispatch.sh`](git-hooks-dispatch.sh) | every git hook name | Global entry point for `core.hooksPath`: runs the pre-commit check in every repo, then chains to that repo's own hook of the same name. |
-| [`agents-via-omp.sh`](agents-via-omp.sh) | `PreToolUse` (Agent) | While `DELEGATE_AGENTS=omp` is set in `agents-via-omp.conf`, denies subagent dispatch and tells Claude to run the brief through headless omp instead. |
+| [`agents-via-omp.sh`](agents-via-omp.sh) | `PreToolUse` (Agent), `SessionStart` | While `DELEGATE_AGENTS=omp` is set in `agents-via-omp.conf`, denies subagent dispatch and tells Claude to run the brief through headless omp instead. |
 
 ## Install
 
@@ -454,6 +454,11 @@ A `PreToolUse` hook on `Agent`. It does nothing until you switch it on in
 ```bash
 DELEGATE_AGENTS=omp    # off, or no file at all: subagents run as usual
 ```
+
+Registered under `SessionStart` too, the same script prints the switch state
+and the runner command when a session opens, so Claude writes its first brief
+for omp instead of learning the switch from a denial. It prints nothing while
+the switch is off.
 
 While it is on, every subagent dispatch is denied, and the denial tells Claude
 what to do instead: run the same brief through

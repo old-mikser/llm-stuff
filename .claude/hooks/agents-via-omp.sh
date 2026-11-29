@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # PreToolUse hook (Agent): while DELEGATE_AGENTS=omp is set in agents-via-omp.conf,
 # denies subagent dispatch and points Claude at the headless omp runner instead.
+# As a SessionStart hook it states the switch up front, so the first brief is
+# written for omp instead of for a subagent that gets denied.
 import json, os, sys
 from pathlib import Path
 
@@ -34,16 +36,24 @@ try:
 except Exception:
     sys.exit(0)
 
+allow = conf.get("DELEGATE_AGENTS_ALLOW", DEFAULT_ALLOW).split()
+runner = conf.get("DELEGATE_AGENTS_RUNNER", DEFAULT_RUNNER)
+cwd = payload.get("cwd") or "<repo>"
+
+if payload.get("hook_event_name") == "SessionStart":
+    print(f"""Subagents are switched off in this session (DELEGATE_AGENTS=omp). An Agent call is denied, except these types: {" ".join(allow) or "none"}.
+Delegated work goes to headless omp. Write the brief to a file, then run through Bash with run_in_background: true:
+  python3 {runner} --cwd {cwd} --max-cost 1 --max-time 20m --prompt-file <file>
+To implement a written plan, use the delegate skill.""")
+    sys.exit(0)
+
 if (payload.get("tool_name") or "") not in ("Agent", "Task"):
     sys.exit(0)
 
 kind = (payload.get("tool_input") or {}).get("subagent_type") or "general-purpose"
-allow = conf.get("DELEGATE_AGENTS_ALLOW", DEFAULT_ALLOW).split()
 if kind in allow:
     sys.exit(0)
 
-runner = conf.get("DELEGATE_AGENTS_RUNNER", DEFAULT_RUNNER)
-cwd = payload.get("cwd") or "<repo>"
 print(f"""BLOCKED: subagents are switched off (DELEGATE_AGENTS=omp). Send the same brief to headless omp instead.
 
   python3 {runner} --cwd {cwd} --max-cost 1 --max-time 20m "<brief>"

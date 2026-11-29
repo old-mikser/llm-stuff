@@ -100,5 +100,14 @@ got=$(payload Agent Explore | DELEGATE_AGENTS=omp python3 "$HOOK" >/dev/null 2>&
 check "environment omp beats conf off" 2 "$got"
 rm -f "$CONF"
 
+start='{"hook_event_name": "SessionStart", "cwd": "/work/repo", "source": "startup"}'
+out=$(printf '%s' "$start" | env -u DELEGATE_AGENTS_ALLOW -u DELEGATE_AGENTS_RUNNER DELEGATE_AGENTS=omp python3 "$HOOK" 2>/dev/null; echo "rc=$?")
+case "$out" in *"omp-run.py --cwd /work/repo"*"rc=0") got=yes ;; *) got=no ;; esac
+check "session start, omp: states the switch and the runner" yes "$got"
+case "$out" in *"web-fetch claude-code-guide statusline-setup"*) got=yes ;; *) got=no ;; esac
+check "session start, omp: names the types that still run" yes "$got"
+out=$(printf '%s' "$start" | DELEGATE_AGENTS=off python3 "$HOOK" 2>&1; echo "rc=$?")
+check "session start, off: silent" "rc=0" "$out"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
