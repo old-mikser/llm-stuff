@@ -8,8 +8,8 @@ The repo's `AGENTS.md`/`CLAUDE.md` wins over this brief on the verify command, c
 - **Builds and tests run in the foreground** with a long timeout. Never background a command (`run_in_background`, Monitor, `&`, `nohup`): no notice reaches you when it ends, so you would wait forever.
 - **Keep your context small.** Read source by line range, not whole files. Send build and test output to a file and read only the tail or the failures.
 - **Formatting:** follow the repo's rules, on your own files only. A tree-wide formatter rewrites other helpers' files: leave it to the orchestrator.
-- **Comments:** a pre-commit hook rejects any comment run longer than 2 lines in a file you stage, including existing ones. Shorten the comments you touch.
-- **Commit subject:** `type(scope): subject`, at most 72 characters, plus the plan reference in the repo's style; a commit-msg hook enforces the shape. Hooks stay on: no `--no-verify`.
+- **Comments:** keep them short. Where a pre-commit hook rejects a comment in a file you stage, including one that was already there, shorten it and commit again.
+- **Commit subject:** `type(scope): subject`, at most 72 characters, plus the plan reference in the repo's style. Git hooks stay on: no `--no-verify`; fix what a hook rejects.
 - **Tests:** run the tests for the packages you changed, once, before committing. Skip them when your diff changes only comments, docs or log strings. The orchestrator runs the full suite at the end.
 - **Dates** come from `date`, never from memory.
 - **No deploys, no push, no ssh, no writes to remote services** (databases, APIs, hosts).

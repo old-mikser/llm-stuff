@@ -19,11 +19,28 @@ session at this skill.
   [`orchestrate`](../orchestrate/README.md) to omp's `task` tool and links to that skill's
   steps and worker brief, so there is one copy of each.
 
-A repo's own rules for helpers (commands never to run, files never to read) go in
-`.claude/helper-brief.md` in that repo.
+## A repo's own rules
 
-Install by linking, from the repository root. Link rather than copy: `orchestrate-omp`
-reaches `orchestrate` through relative links.
+Rules every helper in one repo must be told (commands never to run, files never to read)
+go in `.claude/helper-brief.md` in that repo, committed with it. The runner and the hook
+put it in front of every brief, so it is written for a reader who knows nothing else.
+[`helper-brief.example.md`](helper-brief.example.md) is a starting point.
+
+## Install
+
+Needs:
+
+- the [`agents-via-omp`](../../.claude/hooks/README.md) hook installed and registered, with
+  its `agents-via-omp.conf`. Without the hook the skill still works; nothing announces it
+  or holds a dispatch to it.
+- for omp helpers, [omp](https://github.com/can1357/oh-my-pi) on `PATH` with a provider
+  set up. The runner's default model is `opencode-go/deepseek-v4.1-flash`; set
+  `DELEGATE_OMP_MODEL_JUDGEMENT` and `DELEGATE_OMP_MODEL_MECHANICAL` in the conf file, or
+  `OMP_WORKER_MODEL`, for another.
+- the whole repository cloned: `orchestrate-omp` reaches
+  [`orchestrate`](../orchestrate/README.md) through relative links, so link, don't copy.
+
+From the repository root:
 
 ```bash
 ln -s "$PWD/skills/delegate" ~/.claude/skills/delegate
@@ -31,4 +48,10 @@ mkdir -p ~/.omp/agent/skills
 ln -s "$PWD/skills/delegate/omp/orchestrate-omp" ~/.omp/agent/skills/orchestrate-omp
 ```
 
-Tests: `tests/omp-run.test.sh` drives the runner against a stand-in `omp`.
+Check it: `tests/omp-run.test.sh` drives the runner against a stand-in `omp`, and this
+sends one real brief for well under a cent:
+
+```bash
+echo "Report the first line of README.md and nothing else." > /tmp/brief.md
+python3 ~/.claude/skills/delegate/scripts/omp-run.py --cwd "$PWD" --read-only --brief /tmp/brief.md
+```
