@@ -1,6 +1,6 @@
 # verify-review
 
-A model-invoked skill. Paste a review, audit, or report and ask to verify it. The agent re-derives each
+A user-invoked skill (`/verify-review`). Paste a review, audit, or report with it. The agent re-derives each
 claim from the code, the chain, or the DB at the review's own pin (commit, block, time window), grades
 the fact and the fix apart, and looks for issues the review missed. It then reports in plain English
 and stops for your numbered rulings.

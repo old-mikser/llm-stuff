@@ -1,6 +1,7 @@
 ---
 name: review-plan
-description: Review an implementation plan before work starts: re-check its facts at their pins, test the design against the code and the deployed config, find what the touch list misses. Use when the user asks to review a plan or a plan file.
+description: Review an implementation plan before work starts: re-check its facts at their pins, test the design against the code and the deployed config, find what the touch list misses.
+disable-model-invocation: true
 ---
 
 Read-only until the user rules. The plan's author is not in the room: every fact, line reference and number is a **claim**.

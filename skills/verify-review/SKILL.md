@@ -1,6 +1,7 @@
 ---
 name: verify-review
-description: Verify a pasted review, audit, or report claim by claim against primary sources, then give a plain-English verdict and your own fix plan. Use when the user pastes a review, report, or plan critique and asks to verify, check, or push back on it.
+description: Verify a pasted review, audit, or report claim by claim against primary sources, then give a plain-English verdict and a fix plan.
+disable-model-invocation: true
 ---
 
 Treat the review as a list of **claims** to re-derive, never as evidence. Stay read-only until the user picks fixes: no edits, no commits, no restarts.
