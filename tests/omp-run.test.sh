@@ -19,7 +19,7 @@ cat >/dev/null
 [ -n "${OMP_LEAVE:-}" ] && echo y >left.txt
 echo '{"type":"session","id":"sess-1"}'
 echo 'stray line'
-echo '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{"cost":{"total":0.25}},"content":[{"type":"text","text":"final report"}]}}'
+echo '{"type":"message_end","message":{"role":"assistant","stopReason":"'"${OMP_STOP:-stop}"'","errorMessage":"'"${OMP_ERR:-}"'","usage":{"cost":{"total":0.25}},"content":[{"type":"text","text":"final report"}]}}'
 exit "${OMP_RC:-0}"
 FAKE
 chmod +x "$TMP/bin/omp"
@@ -130,6 +130,18 @@ OMP_RC=1 run --brief "$TMP/brief.md"
 check "helper error: exit 1"                    1 "$RC"
 run
 check "no brief: exit 2"                        2 "$RC"
+
+run --max-time 40 --brief "$TMP/brief.md"
+check "a bare --max-time is a usage error"      "2 yes" "$RC $(has 'needs a unit' "$OUT")"
+run --max-time 90s --brief "$TMP/brief.md"
+check "--max-time with a unit passes through"   "0 90s" "$RC $(arg_after --max-time)"
+check "report: time against the limit"          yes "$(has 'of 90s limit' "$OUT")"
+OMP_STOP=toolUse run --brief "$TMP/brief.md"
+check "exit 0 but cut mid tool call is not ok"  "1 no" "$RC $(has 'STATUS:  ok' "$OUT")"
+OMP_STOP=aborted OMP_ERR="Deadline exceeded" OMP_RC=1 run --brief "$TMP/brief.md"
+check "deadline: exit 4, named as the time limit" "4 yes yes" "$RC $(has 'time limit hit' "$OUT") $(has 'not a provider fault' "$OUT")"
+OMP_STOP=toolUse run --max-time 1s --brief "$TMP/brief.md"
+check "cut at the limit with exit 0: exit 4"    4 "$RC"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

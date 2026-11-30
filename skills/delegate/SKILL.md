@@ -47,9 +47,11 @@ python3 ~/.claude/skills/delegate/scripts/omp-run.py --cwd <repo> \
   --role <judgement|mechanical> [--read-only] --brief <file>
 ```
 
-Limits default to $1 and 20 minutes (`--max-cost`, `--max-time`). Exit 3 means the cost
-limit was hit: treat the work as partial and ask the user before raising it. A follow-up
-goes to the same session: `--resume <SESSION> --brief <file>`.
+Limits default to $1 and 20 minutes: `--max-cost 2`, `--max-time 40m` (a time needs its
+unit). Exit 3 means the cost limit was hit: treat the work as partial and ask the user
+before raising it. Exit 4 means the time limit was hit: the work is partial, so resume
+with a longer `--max-time`. A follow-up goes to the same session:
+`--resume <SESSION> --brief <file>`.
 
 **Claude subagent**, through the Agent tool with the role's `model` from the session-start
 note, as a fresh helper with its own brief. Add to the brief of one that builds or tests:

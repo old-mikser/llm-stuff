@@ -11,9 +11,9 @@ A repo's .claude/helper-brief.md is put in front of every new brief. The report 
 SESSION, STATUS, COST, BASE, COMMITS, DIRTY (new since the run began), LOG and the
 helper's final message;
 the full JSONL event stream is saved to the log dir.
-Exit code: 0 ok, 1 helper error/abort, 2 usage error, 3 cost limit hit.
+Exit code: 0 ok, 1 helper error/abort, 2 usage error, 3 cost limit hit, 4 time limit hit.
 """
-import argparse, json, os, subprocess, sys, time
+import argparse, json, os, re, subprocess, sys, time
 from pathlib import Path
 
 DEFAULT_MODEL = "opencode-go/deepseek-v4.1-flash"
@@ -46,6 +46,12 @@ def pick_model(explicit, role):
         return explicit
     return (conf_value(f"DELEGATE_OMP_MODEL_{role.upper()}")
             or os.environ.get("OMP_WORKER_MODEL") or DEFAULT_MODEL)
+
+
+def limit_seconds(value):
+    """'40m' -> 2400.0. A bare number is None: omp would read it as seconds."""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([smh])", value.strip())
+    return float(m.group(1)) * {"s": 1, "m": 60, "h": 3600}[m.group(2)] if m else None
 
 
 def git(cwd, *args):
@@ -120,6 +126,11 @@ def main():
         sys.exit(2)
     max_cost = a.max_cost or LIMITS[kind][0]
     max_time = a.max_time or LIMITS[kind][1]
+    max_time_s = limit_seconds(max_time)
+    if max_time_s is None:
+        print(f"error: --max-time {max_time!r} needs a unit (40m, 90s, 1h); "
+              "omp reads a bare number as seconds", file=sys.stderr)
+        sys.exit(2)
     model = pick_model(a.model, a.role)
 
     log_dir = Path(a.log_dir or Path.home() / ".cache" / "omp-runs" / cwd.name)
@@ -138,6 +149,7 @@ def main():
     base = git(cwd, "rev-parse", "HEAD")
     dirty_before = set((git(cwd, "status", "--short") or "").splitlines())
     session = None; cost = 0.0; final = ""; stop = None; errors = []
+    started = time.monotonic()
     with open(log, "w") as lf:
         p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True)
@@ -167,10 +179,22 @@ def main():
                 if txt:
                     final = "\n".join(txt).strip()
         rc = p.wait()
+    elapsed = time.monotonic() - started
 
-    status = "ok" if rc == 0 and stop not in ("error", "aborted") else f"exit={rc} stop={stop}"
+    # A run the time limit cuts mid tool call can exit 0 with stop=toolUse.
+    timed_out = (any("Deadline exceeded" in e for e in errors) or elapsed >= max_time_s - 2) and stop != "stop"
+    if rc == 0 and stop == "stop":
+        status = "ok"
+    elif timed_out:
+        status = f"time limit hit, partial work (exit={rc} stop={stop})"
+    else:
+        status = f"exit={rc} stop={stop}"
     print(f"SESSION: {session}")
     print(f"STATUS:  {status}")
+    print(f"TIME:    {elapsed:.0f}s of {max_time} limit")
+    if timed_out:
+        print("NOTE:    'Deadline exceeded' is this run's --max-time, not a provider fault. "
+              "Resume the session with a longer --max-time.")
     print(f"COST:    ${cost:.4f} of ${max_cost} ({model})")
     if base:
         commits = git(cwd, "log", "--oneline", "--stat", "--format=%h %s", f"{base}..HEAD") or ""
@@ -186,7 +210,7 @@ def main():
         print("ERRORS:\n  " + "\n  ".join(errors[-5:]))
     print("---- helper final message ----")
     print(final or "(none)")
-    sys.exit(0 if status == "ok" else (3 if rc == 3 else 1))
+    sys.exit(0 if status == "ok" else 3 if rc == 3 else 4 if timed_out else 1)
 
 
 if __name__ == "__main__":
