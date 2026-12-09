@@ -1,9 +1,9 @@
 # delegate
 
-A model-invoked skill, also `/delegate`: how the main session hands work to a helper and
-checks what comes back. A helper is a headless omp (oh-my-pi) worker or a Claude subagent;
-the [`agents-via-omp`](../../.claude/hooks/README.md) hook decides which, and points every
-session at this skill.
+A user-invoked skill (`/delegate`): how the main session hands work to a helper and checks
+what comes back. A helper is a headless omp (oh-my-pi) worker or a Claude subagent; the
+[`agents-via-omp`](../../.claude/hooks/README.md) hook decides which. The model never loads
+this skill on its own: type `/delegate` when you want it.
 
 - `SKILL.md`: what goes to a helper, what a brief holds, how to send it, how to check the
   report, how to stop one.
@@ -31,8 +31,8 @@ put it in front of every brief, so it is written for a reader who knows nothing 
 Needs:
 
 - the [`agents-via-omp`](../../.claude/hooks/README.md) hook installed and registered, with
-  its `agents-via-omp.conf`. Without the hook the skill still works; nothing announces it
-  or holds a dispatch to it.
+  its `agents-via-omp.conf`. Without the hook the skill still works; nothing holds a
+  dispatch to it.
 - for omp helpers, [omp](https://github.com/can1357/oh-my-pi) on `PATH` with a provider
   set up. The runner's default model is `opencode-go/deepseek-v4.1-flash`; set
   `DELEGATE_OMP_MODEL_JUDGEMENT` and `DELEGATE_OMP_MODEL_MECHANICAL` in the conf file, or

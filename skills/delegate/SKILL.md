@@ -1,6 +1,7 @@
 ---
 name: delegate
-description: "Helpers: hand a dig, a task or a written plan to a helper (a headless omp worker or a Claude subagent) and check what comes back. Load before the first helper of a session, or when the user says delegate / hand off / let omp implement."
+description: "Helpers: hand a dig, a task or a written plan to a helper (a headless omp worker or a Claude subagent) and check what comes back."
+disable-model-invocation: true
 ---
 
 # Helpers

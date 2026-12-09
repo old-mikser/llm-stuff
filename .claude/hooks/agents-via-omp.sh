@@ -18,7 +18,6 @@ KEYS = (
 ROLES = "judgement = plan writers and reviewers; mechanical = edits by a clear spec, and lookups"
 WHEN = ("A dig that needs more than about 5 reads of logs, a database or a chain goes to a helper, "
         "read-only: keep the conclusions, and check its report against the files and git.")
-SKILL = "Before the first helper of a session, load the delegate skill: it holds the command and the rules."
 
 
 def settings():
@@ -56,13 +55,11 @@ ask_models = conf.get("DELEGATE_CLAUDE_MODEL_ASK", "fable").lower().split()
 if payload.get("hook_event_name") == "SessionStart":
     if omp:
         print(f"""Helpers in this session are headless omp workers. An Agent call is denied, except these types: {" ".join(allow) or "none"}.
-{WHEN}
-{SKILL}""")
+{WHEN}""")
     else:
         print(f"""Helpers in this session are Claude subagents (the Agent tool). Pass `model` on every Agent call: judgement = {judgement}; mechanical = {mechanical}. A call without one runs as judgement.
 Roles: {ROLES}.
-{WHEN}
-{SKILL}""")
+{WHEN}""")
     sys.exit(0)
 
 if (payload.get("tool_name") or "") not in ("Agent", "Task"):
@@ -76,9 +73,7 @@ if kind in allow:
 if omp:
     print(f"""BLOCKED: helpers in this session are omp workers (DELEGATE_AGENTS=omp). Write the same brief to a file and run it through Bash with run_in_background: true:
 
-  python3 {runner} --cwd {cwd} --role <judgement|mechanical> [--read-only] --brief <file>
-
-The delegate skill holds the rules, and the form that implements a written plan.""", file=sys.stderr)
+  python3 {runner} --cwd {cwd} --role <judgement|mechanical> [--read-only] --brief <file>""", file=sys.stderr)
     sys.exit(2)
 
 

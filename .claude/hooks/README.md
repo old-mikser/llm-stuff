@@ -457,10 +457,10 @@ decides what a helper is, says so when a session starts, and holds every
 DELEGATE_AGENTS=omp    # off, or no file at all: helpers are Claude subagents
 ```
 
-**Under `SessionStart`** it prints three or four lines: what a helper is in this
-session, when a dig should go to one, and a pointer to the
-[`delegate`](../../skills/delegate/README.md) skill, which holds the rules. The
-rules load only in a session that delegates.
+**Under `SessionStart`** it prints two or three lines: what a helper is in this
+session and when a dig should go to one. It does not point at the
+[`delegate`](../../skills/delegate/README.md) skill: that skill holds the rules,
+and it loads only when the user types `/delegate`.
 
 **Under `PreToolUse` (Agent), switch on**, a subagent dispatch is denied, and the
 denial gives the command that sends the same brief to headless omp through
@@ -523,6 +523,6 @@ skips its permission prompt. The hooks reference documents `updatedInput` for
 every tool but does not mention Agent by name; if a release drops it, the call
 runs as Claude wrote it.
 
-The hook needs the `delegate` skill installed, since the runner and the rules
-live there. It does not check: a missing runner shows up as a failed command,
+With the switch on, the hook needs the `delegate` skill installed, since the
+runner lives there. It does not check: a missing runner shows up as a failed command,
 which Claude reports.

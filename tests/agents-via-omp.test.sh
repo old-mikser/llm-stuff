@@ -102,20 +102,26 @@ rm -f "$CONF"
 
 start='{"hook_event_name": "SessionStart", "cwd": "/work/repo", "source": "startup"}'
 out=$(printf '%s' "$start" | env -u DELEGATE_AGENTS_ALLOW -u DELEGATE_AGENTS_RUNNER DELEGATE_AGENTS=omp python3 "$HOOK" 2>/dev/null; echo "rc=$?")
-case "$out" in *"omp workers"*"delegate skill"*"rc=0") got=yes ;; *) got=no ;; esac
-check "session start, omp: states the switch and names the skill" yes "$got"
+case "$out" in *"omp workers"*"rc=0") got=yes ;; *) got=no ;; esac
+check "session start, omp: states the switch" yes "$got"
+case "$out" in *"delegate skill"*) got=yes ;; *) got=no ;; esac
+check "session start, omp: does not send Claude to the user-invoked skill" no "$got"
 case "$out" in *"web-fetch claude-code-guide statusline-setup"*) got=yes ;; *) got=no ;; esac
 check "session start, omp: names the types that still run" yes "$got"
 case "$out" in *"--model"*|*"sonnet"*) got=yes ;; *) got=no ;; esac
 check "session start, omp: no model is named" no "$got"
 out=$(printf '%s' "$start" | env -u DELEGATE_CLAUDE_MODEL_JUDGEMENT -u DELEGATE_CLAUDE_MODEL_MECHANICAL DELEGATE_AGENTS=off python3 "$HOOK" 2>/dev/null; echo "rc=$?")
-case "$out" in *"Claude subagents"*"judgement = opus; mechanical = sonnet"*"delegate skill"*"rc=0") got=yes ;; *) got=no ;; esac
+case "$out" in *"Claude subagents"*"judgement = opus; mechanical = sonnet"*"rc=0") got=yes ;; *) got=no ;; esac
 check "session start, off: subagents with a model for each role" yes "$got"
+case "$out" in *"delegate skill"*) got=yes ;; *) got=no ;; esac
+check "session start, off: does not send Claude to the user-invoked skill" no "$got"
 case "$out" in *"omp"*) got=yes ;; *) got=no ;; esac
 check "session start, off: omp is not named" no "$got"
 msg=$(payload Agent Explore | DELEGATE_AGENTS=omp python3 "$HOOK" 2>&1 >/dev/null)
 case "$msg" in *"--role <judgement|mechanical>"*"--brief <file>"*) got=yes ;; *) got=no ;; esac
 check "denial gives the role and brief form" yes "$got"
+case "$msg" in *"delegate skill"*) got=yes ;; *) got=no ;; esac
+check "denial does not send Claude to the user-invoked skill" no "$got"
 
 # Switch off: the hook holds a subagent dispatch to the role's model and the repo brief.
 REPO="$TMP/repo"
